@@ -86,6 +86,8 @@ trait HasResultHelpers
             throw new RuntimeException("O pacote 'heliomarpm/linq-php' não está instalado. Execute: composer require heliomarpm/linq-php");
         }
 
-        return \HeliomarPM\LinqPHP\LinqPHP::from($this->getResultRows());
+        $rows = $this->getResultRows();
+
+        return \HeliomarPM\LinqPHP\LinqPHP::from(array_is_list($rows) ? $rows : array_values($rows));
     }
 }
