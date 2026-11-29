@@ -5,6 +5,13 @@ Todas as alterações notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado no [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 
+## [1.2.2](https://github.com/heliomarpm/db-php/compare/v1.2.1...v1.2.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* **linq:** 🐛 corrigir conversão de linhas para instância de LinqPHP ([b95b692](https://github.com/heliomarpm/db-php/commit/b95b692cd758d8a262a19f310694f9fe360c1876))
+
 ## [1.2.1](https://github.com/heliomarpm/db-php/compare/v1.2.0...v1.2.1) (2026-11-25)
 
 
