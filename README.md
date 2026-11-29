@@ -87,6 +87,29 @@ $db = DB::connect([
 // Multi-conexão e alternância de conexão padrão:
 DB::connect(Config::forSqlite(":memory:"), name: "cache");
 DB::setDefaultConnection("cache"); // Direciona DB::query() para a conexão 'cache'
+
+// Obtenção direta de uma conexão pelo nome:
+$cache = DB::connection("cache");
+
+// Registro de um driver existente e consulta da conexão padrão:
+DB::addConnection("custom", $cache);
+DB::getDefaultConnection();
+DB::disconnect("cache"); // Use DB::disconnect() para fechar todas
+```
+
+#### Controle de Transações e Telemetria
+
+```php
+DB::beginTransaction();
+DB::commit();
+// DB::rollback(); // Use para reverter uma transação iniciada
+$emTransacao = DB::inTransaction();
+
+DB::setDebug(true);
+$debugAtivo = DB::isDebug();
+$consultas = DB::getQueryLog();
+$metricas = DB::getQueryMetrics();
+DB::clearQueryLog();
 ```
 
 #### 1.1 Uso via Injeção de Dependência (`DriverInterface`)
