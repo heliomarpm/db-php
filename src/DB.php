@@ -27,6 +27,12 @@ final class DB
 
     /**
      * @param Config|array<string, mixed> $config
+     * @param string $name Nome da conexão.
+     * @return DriverInterface Driver criado e registrado.
+     *
+     * ```php
+     * $db = DB::connect(Config::forSqlite(":memory:"), name: "cache");
+     * ```
      */
     public static function connect(Config|array $config, string $name = "default"): DriverInterface
     {
@@ -45,6 +51,16 @@ final class DB
         return $driver;
     }
 
+    /**
+     * Retorna uma conexão ativa pelo nome.
+     *
+     * @param string|null $name Nome da conexão; usa a conexão padrão quando omitido.
+     * @return DriverInterface Conexão ativa.
+     *
+     * ```php
+     * $driver = DB::connection("cache");
+     * ```
+     */
     public static function connection(?string $name = null): DriverInterface
     {
         $connName = $name ?? self::$defaultConnection;
@@ -56,6 +72,17 @@ final class DB
         return self::$connections[$connName];
     }
 
+    /**
+     * Registra um driver existente com o nome informado.
+     *
+     * @param string $name Nome da conexão.
+     * @param DriverInterface $driver Driver a ser registrado.
+     * @return void
+     *
+     * ```php
+     * DB::addConnection("cache", $driver);
+     * ```
+     */
     public static function addConnection(string $name, DriverInterface $driver): void
     {
         if ($driver instanceof AbstractDriver) {
@@ -66,6 +93,13 @@ final class DB
 
     /**
      * Define o nome da conexão padrão utilizada pelas chamadas estáticas da fachada.
+     *
+     * @param string $name Nome da conexão padrão.
+     * @return void
+     *
+     * ```php
+     * DB::setDefaultConnection("cache");
+     * ```
      */
     public static function setDefaultConnection(string $name): void
     {
@@ -78,6 +112,12 @@ final class DB
 
     /**
      * Retorna o nome da conexão padrão configurada.
+     *
+     * @return string Nome da conexão padrão.
+     *
+     * ```php
+     * $name = DB::getDefaultConnection();
+     * ```
      */
     public static function getDefaultConnection(): string
     {
@@ -86,6 +126,11 @@ final class DB
 
     /**
      * @param array<int|string, mixed> $params
+     * @return QueryResult Resultado da consulta.
+     *
+     * ```php
+     * $result = DB::query("SELECT * FROM produtos");
+     * ```
      */
     public static function query(string $sql, array $params = []): QueryResult
     {
@@ -97,6 +142,10 @@ final class DB
      *
      * @param array<int|string, mixed> $params
      * @return array<string, mixed>|null
+     *
+     * ```php
+     * $produto = DB::row("SELECT * FROM produtos WHERE id_produto = ?", [1]);
+     * ```
      */
     public static function row(string $sql, array $params = []): ?array
     {
@@ -107,6 +156,11 @@ final class DB
      * Retorna o valor escalar da primeira coluna da primeira linha ou $default se não houver registros.
      *
      * @param array<int|string, mixed> $params
+     * @return mixed Valor escalar ou o valor padrão.
+     *
+     * ```php
+     * $total = DB::scalar("SELECT COUNT(*) FROM produtos");
+     * ```
      */
     public static function scalar(string $sql, array $params = [], mixed $default = null): mixed
     {
@@ -118,6 +172,10 @@ final class DB
      *
      * @param array<int|string, mixed> $params
      * @return list<mixed>
+     *
+     * ```php
+     * $nomes = DB::column("SELECT nome_produto FROM produtos");
+     * ```
      */
     public static function column(string $sql, array $params = [], int|string $column = 0): array
     {
@@ -129,6 +187,12 @@ final class DB
      *
      * @param array<int|string, mixed> $params
      * @return Generator<int, array<string, mixed>, mixed, void>
+     *
+     * ```php
+     * foreach (DB::cursor("SELECT * FROM produtos") as $produto) {
+     *     echo $produto["nome_produto"];
+     * }
+     * ```
      */
     public static function cursor(string $sql, array $params = []): Generator
     {
@@ -139,6 +203,11 @@ final class DB
      * Executa consulta paginada na conexão padrão ou ativa.
      *
      * @param array<int|string, mixed> $params
+     * @return PaginatedResult Resultado paginado.
+     *
+     * ```php
+     * $pagina = DB::paginate("SELECT * FROM produtos", [], 1, 15);
+     * ```
      */
     public static function paginate(string $sql, array $params = [], int $page = 1, int $perPage = 15): PaginatedResult
     {
@@ -149,6 +218,11 @@ final class DB
      * Executa paginação simples em única consulta (LIMIT perPage + 1), sem COUNT(*).
      *
      * @param array<int|string, mixed> $params
+     * @return SimplePaginatedResult Resultado paginado sem COUNT(*).
+     *
+     * ```php
+     * $pagina = DB::simplePaginate("SELECT * FROM produtos", [], 1, 15);
+     * ```
      */
     public static function simplePaginate(string $sql, array $params = [], int $page = 1, int $perPage = 15): SimplePaginatedResult
     {
@@ -157,6 +231,11 @@ final class DB
 
     /**
      * @param array<int|string, mixed> $params
+     * @return int Número de linhas afetadas.
+     *
+     * ```php
+     * $afetados = DB::execute("DELETE FROM produtos WHERE estoque = ?", [0]);
+     * ```
      */
     public static function execute(string $sql, array $params = []): int
     {
@@ -165,6 +244,12 @@ final class DB
 
     /**
      * Retorna o ID gerado pelo último INSERT na conexão ativa.
+     *
+     * @return int|string Identificador gerado.
+     *
+     * ```php
+     * $id = DB::lastInsertId();
+     * ```
      */
     public static function lastInsertId(): int|string
     {
@@ -175,6 +260,10 @@ final class DB
      * @template TReturn
      * @param callable(DriverInterface): TReturn $callback
      * @return TReturn
+     *
+     * ```php
+     * $id = DB::transaction(fn (DriverInterface $db) => $db->lastInsertId());
+     * ```
      */
     public static function transaction(callable $callback): mixed
     {
@@ -183,6 +272,12 @@ final class DB
 
     /**
      * Inicia explicitamente uma nova transação na conexão ativa.
+     *
+     * @return void
+     *
+     * ```php
+     * DB::beginTransaction();
+     * ```
      */
     public static function beginTransaction(): void
     {
@@ -191,6 +286,12 @@ final class DB
 
     /**
      * Confirma explicitamente a transação ativa na conexão ativa.
+     *
+     * @return void
+     *
+     * ```php
+     * DB::commit();
+     * ```
      */
     public static function commit(): void
     {
@@ -199,6 +300,12 @@ final class DB
 
     /**
      * Reverte explicitamente a transação ativa na conexão ativa.
+     *
+     * @return void
+     *
+     * ```php
+     * DB::rollback();
+     * ```
      */
     public static function rollback(): void
     {
@@ -207,17 +314,52 @@ final class DB
 
     /**
      * Verifica se há uma transação ativa na conexão ativa.
+     *
+     * @return bool Verdadeiro quando há uma transação ativa.
+     *
+     * ```php
+     * if (DB::inTransaction()) {
+     *     DB::commit();
+     * }
+     * ```
      */
     public static function inTransaction(): bool
     {
         return self::connection()->inTransaction();
     }
 
+    /**
+     * Cria uma conexão SQLite usando PDO.
+     *
+     * @param string $database Caminho do arquivo ou :memory:.
+     * @param string $name Nome da conexão.
+     * @return DriverInterface Driver SQLite criado.
+     *
+     * ```php
+     * $db = DB::sqlite(":memory:");
+     * ```
+     */
     public static function sqlite(string $database = ":memory:", string $name = "default"): DriverInterface
     {
         return self::connect(Config::forSqlite($database), $name);
     }
 
+    /**
+     * Cria uma conexão MySQL usando PDO ou MySQLi.
+     *
+     * @param string $database Nome do banco de dados.
+     * @param string $host Endereço do servidor.
+     * @param int $port Porta do servidor.
+     * @param string $username Usuário.
+     * @param string $password Senha.
+     * @param string $driver Driver PDO ou MySQLi.
+     * @param string $name Nome da conexão.
+     * @return DriverInterface Driver MySQL criado.
+     *
+     * ```php
+     * $db = DB::mysql("app", username: "root", password: "secret");
+     * ```
+     */
     public static function mysql(
         string $database,
         string $host = "127.0.0.1",
@@ -239,6 +381,22 @@ final class DB
         return self::connect($config, $name);
     }
 
+    /**
+     * Cria uma conexão PostgreSQL usando PDO.
+     *
+     * @param string $database Nome do banco de dados.
+     * @param string $host Endereço do servidor.
+     * @param int $port Porta do servidor.
+     * @param string $username Usuário.
+     * @param string $password Senha.
+     * @param string $name Nome da conexão.
+     * @param bool $lazy Abre a conexão somente na primeira consulta.
+     * @return DriverInterface Driver PostgreSQL criado.
+     *
+     * ```php
+     * $db = DB::pgsql("app", username: "postgres", password: "secret");
+     * ```
+     */
     public static function pgsql(
         string $database,
         string $host = "127.0.0.1",
@@ -261,6 +419,16 @@ final class DB
         );
     }
 
+    /**
+     * Fecha uma conexão pelo nome ou todas as conexões registradas.
+     *
+     * @param string|null $name Nome da conexão; omita para fechar todas.
+     * @return void
+     *
+     * ```php
+     * DB::disconnect("cache");
+     * ```
+     */
     public static function disconnect(?string $name = null): void
     {
         if ($name !== null) {
@@ -280,6 +448,13 @@ final class DB
 
     /**
      * Ativa ou desativa o modo de debug global para coleta de métricas e consultas.
+     *
+     * @param bool $enabled Ativa ou desativa o debug.
+     * @return void
+     *
+     * ```php
+     * DB::setDebug(true);
+     * ```
      */
     public static function setDebug(bool $enabled): void
     {
@@ -288,6 +463,12 @@ final class DB
 
     /**
      * Verifica se o modo de debug global está ativado.
+     *
+     * @return bool Verdadeiro quando o debug está ativo.
+     *
+     * ```php
+     * $debug = DB::isDebug();
+     * ```
      */
     public static function isDebug(): bool
     {
@@ -298,6 +479,10 @@ final class DB
      * Retorna a lista de consultas registradas no coletor de telemetria.
      *
      * @return list<QueryRecord>
+     *
+     * ```php
+     * $consultas = DB::getQueryLog();
+     * ```
      */
     public static function getQueryLog(): array
     {
@@ -316,6 +501,10 @@ final class DB
      *     no_param_queries: int,
      *     queries_by_type: array<string, int>
      * }
+     *
+     * ```php
+     * $metricas = DB::getQueryMetrics();
+     * ```
      */
     public static function getQueryMetrics(): array
     {
@@ -324,6 +513,12 @@ final class DB
 
     /**
      * Limpa o histórico de consultas e métricas registradas.
+     *
+     * @return void
+     *
+     * ```php
+     * DB::clearQueryLog();
+     * ```
      */
     public static function clearQueryLog(): void
     {
