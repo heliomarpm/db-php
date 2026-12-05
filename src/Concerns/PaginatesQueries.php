@@ -11,14 +11,9 @@ use HeliomarPM\DbPHP\Results\SimplePaginatedResult;
 trait PaginatesQueries
 {
     /**
-     * @var array<string, string>
+     * @var array<string, array{countInnerSql: string, hasTopLevelLimit: bool}>
      */
-    private static array $orderByCache = [];
-
-    /**
-     * @var array<string, bool>
-     */
-    private static array $limitCache = [];
+    private static array $paginationSqlCache = [];
 
     /**
      * Executa uma consulta de leitura.
@@ -56,19 +51,7 @@ trait PaginatesQueries
             );
         }
 
-        $baseSql = $this->hasTopLevelLimit($cleanSql)
-            ? "SELECT * FROM ({$cleanSql}) AS paginated_subquery"
-            : $cleanSql;
-
-        if (empty($params) || array_is_list($params)) {
-            $paginatedSql = "{$baseSql} LIMIT ? OFFSET ?";
-            $paginatedParams = [...$params, $validPerPage, $offset];
-        } else {
-            $paginatedSql = "{$baseSql} LIMIT :__db_limit__ OFFSET :__db_offset__";
-            $paginatedParams = $params;
-            $paginatedParams["__db_limit__"] = $validPerPage;
-            $paginatedParams["__db_offset__"] = $offset;
-        }
+        [$paginatedSql, $paginatedParams] = $this->buildPaginatedQuery($cleanSql, $params, $validPerPage, $offset);
 
         $queryResult = $this->query($paginatedSql, $paginatedParams);
         $elapsedTime = (hrtime(true) - $startNs) / 1e9;
@@ -95,21 +78,7 @@ trait PaginatesQueries
         $startNs = hrtime(true);
 
         $cleanSql = rtrim(trim($sql), ";");
-        $baseSql = $this->hasTopLevelLimit($cleanSql)
-            ? "SELECT * FROM ({$cleanSql}) AS paginated_subquery"
-            : $cleanSql;
-
-        $fetchLimit = $validPerPage + 1;
-
-        if (empty($params) || array_is_list($params)) {
-            $paginatedSql = "{$baseSql} LIMIT ? OFFSET ?";
-            $paginatedParams = [...$params, $fetchLimit, $offset];
-        } else {
-            $paginatedSql = "{$baseSql} LIMIT :__db_limit__ OFFSET :__db_offset__";
-            $paginatedParams = $params;
-            $paginatedParams["__db_limit__"] = $fetchLimit;
-            $paginatedParams["__db_offset__"] = $offset;
-        }
+        [$paginatedSql, $paginatedParams] = $this->buildPaginatedQuery($cleanSql, $params, $validPerPage + 1, $offset);
 
         $queryResult = $this->query($paginatedSql, $paginatedParams);
         $elapsedTime = (hrtime(true) - $startNs) / 1e9;
@@ -136,167 +105,97 @@ trait PaginatesQueries
      */
     public function removeTrailingOrderBy(string $sql): string
     {
-        if (stripos($sql, "order") === false) {
-            return $sql;
+        return $this->analyzePaginationSql($sql)["countInnerSql"];
+    }
+
+    /**
+     * @param array<int|string, mixed> $params
+     * @return array{0: string, 1: array<int|string, mixed>}
+     */
+    private function buildPaginatedQuery(string $cleanSql, array $params, int $limit, int $offset): array
+    {
+        $baseSql = $this->hasTopLevelLimit($cleanSql)
+            ? "SELECT * FROM ({$cleanSql}) AS paginated_subquery"
+            : $cleanSql;
+
+        if (empty($params) || array_is_list($params)) {
+            return ["{$baseSql} LIMIT ? OFFSET ?", [...$params, $limit, $offset]];
         }
 
-        if (isset(self::$orderByCache[$sql])) {
-            return self::$orderByCache[$sql];
-        }
+        $paginatedParams = $params;
+        $paginatedParams["__db_limit__"] = $limit;
+        $paginatedParams["__db_offset__"] = $offset;
 
-        $len = strlen($sql);
-        $depth = 0;
-        $inQuote = false;
-        $quoteChar = "";
-        $lastOrderByPos = null;
-
-        for ($i = 0; $i < $len; $i++) {
-            $char = $sql[$i];
-
-            if ($inQuote) {
-                if ($char === $quoteChar) {
-                    if ($i + 1 < $len && $sql[$i + 1] === $quoteChar) {
-                        $i++;
-                    } else {
-                        $inQuote = false;
-                    }
-                } elseif ($char === "\\") {
-                    $i++;
-                }
-                continue;
-            }
-
-            if ($char === "'" || $char === '"' || $char === "`") {
-                $inQuote = true;
-                $quoteChar = $char;
-                continue;
-            }
-
-            if ($char === "#" || ($char === "-" && $i + 1 < $len && $sql[$i + 1] === "-")) {
-                $newlinePos = strpos($sql, "\n", $i);
-                $i = $newlinePos === false ? $len - 1 : $newlinePos;
-                continue;
-            }
-
-            if ($char === "/" && $i + 1 < $len && $sql[$i + 1] === "*") {
-                $endCommentPos = strpos($sql, "*/", $i + 2);
-                $i = $endCommentPos === false ? $len - 1 : $endCommentPos + 1;
-                continue;
-            }
-
-            if ($char === "(") {
-                $depth++;
-                continue;
-            }
-
-            if ($char === ")") {
-                $depth = max(0, $depth - 1);
-                continue;
-            }
-
-            if (
-                $depth === 0
-                && ($char === "o" || $char === "O")
-                && ($i === 0 || ctype_space($sql[$i - 1]) || $sql[$i - 1] === ")")
-                && preg_match('/\GORDER\s+BY\b/i', $sql, $matches, 0, $i) === 1
-            ) {
-                $lastOrderByPos = $i;
-            }
-        }
-
-        $result = $sql;
-        if ($lastOrderByPos !== null) {
-            $trailing = substr($sql, $lastOrderByPos);
-            if (!$this->containsPlaceholderOrLimitOutsideLiterals($trailing)) {
-                $result = rtrim(substr($sql, 0, $lastOrderByPos));
-            }
-        }
-
-        if (count(self::$orderByCache) >= 256) {
-            array_shift(self::$orderByCache);
-        }
-        self::$orderByCache[$sql] = $result;
-
-        return $result;
+        return ["{$baseSql} LIMIT :__db_limit__ OFFSET :__db_offset__", $paginatedParams];
     }
 
     private function hasTopLevelLimit(string $sql): bool
     {
-        if (stripos($sql, "limit") === false) {
-            return false;
+        return $this->analyzePaginationSql($sql)["hasTopLevelLimit"];
+    }
+
+    /**
+     * @return array{countInnerSql: string, hasTopLevelLimit: bool}
+     */
+    private function analyzePaginationSql(string $sql): array
+    {
+        if (stripos($sql, "order") === false && stripos($sql, "limit") === false) {
+            return ["countInnerSql" => $sql, "hasTopLevelLimit" => false];
         }
 
-        if (isset(self::$limitCache[$sql])) {
-            return self::$limitCache[$sql];
+        if (isset(self::$paginationSqlCache[$sql])) {
+            return self::$paginationSqlCache[$sql];
         }
 
-        $len = strlen($sql);
+        $clauses = $this->scanTopLevelClauses($sql);
+        $countInnerSql = $sql;
+
+        if ($clauses["orderByPos"] !== null) {
+            $trailing = substr($sql, $clauses["orderByPos"]);
+            if (!$this->containsPlaceholderOrLimitOutsideLiterals($trailing)) {
+                $countInnerSql = rtrim(substr($sql, 0, $clauses["orderByPos"]));
+            }
+        }
+
+        $analyzed = [
+            "countInnerSql" => $countInnerSql,
+            "hasTopLevelLimit" => $clauses["hasLimit"],
+        ];
+
+        if (count(self::$paginationSqlCache) >= 256) {
+            array_shift(self::$paginationSqlCache);
+        }
+        self::$paginationSqlCache[$sql] = $analyzed;
+
+        return $analyzed;
+    }
+
+    /**
+     * @return array{orderByPos: ?int, hasLimit: bool}
+     */
+    private function scanTopLevelClauses(string $sql): array
+    {
+        $pattern = '/(?:\'(?:[^\'\\\\]|\\\\.|\'\')*\'|"(?:[^"\\\\]|\\\\.|"")*"|`(?:[^`\\\\]|\\\\.|``)*`|(?:--|\#)[^\r\n]*|\/\*[\s\S]*?\*\/)|(\()|(\))|(\bORDER\s+BY\b)|(\bLIMIT\b)/is';
+
+        preg_match_all($pattern, $sql, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+
         $depth = 0;
-        $inQuote = false;
-        $quoteChar = "";
-        $found = false;
+        $lastOrderByPos = null;
+        $hasLimit = false;
 
-        for ($i = 0; $i < $len; $i++) {
-            $char = $sql[$i];
-
-            if ($inQuote) {
-                if ($char === $quoteChar) {
-                    if ($i + 1 < $len && $sql[$i + 1] === $quoteChar) {
-                        $i++;
-                    } else {
-                        $inQuote = false;
-                    }
-                } elseif ($char === "\\") {
-                    $i++;
-                }
-                continue;
-            }
-
-            if ($char === "'" || $char === '"' || $char === "`") {
-                $inQuote = true;
-                $quoteChar = $char;
-                continue;
-            }
-
-            if ($char === "#" || ($char === "-" && $i + 1 < $len && $sql[$i + 1] === "-")) {
-                $newlinePos = strpos($sql, "\n", $i);
-                $i = $newlinePos === false ? $len - 1 : $newlinePos;
-                continue;
-            }
-
-            if ($char === "/" && $i + 1 < $len && $sql[$i + 1] === "*") {
-                $endCommentPos = strpos($sql, "*/", $i + 2);
-                $i = $endCommentPos === false ? $len - 1 : $endCommentPos + 1;
-                continue;
-            }
-
-            if ($char === "(") {
+        foreach ($matches as $m) {
+            if (isset($m[1]) && $m[1][1] !== -1) {
                 $depth++;
-                continue;
-            }
-
-            if ($char === ")") {
+            } elseif (isset($m[2]) && $m[2][1] !== -1) {
                 $depth = max(0, $depth - 1);
-                continue;
-            }
-
-            if (
-                $depth === 0
-                && ($char === "l" || $char === "L")
-                && ($i === 0 || ctype_space($sql[$i - 1]) || $sql[$i - 1] === ")")
-                && preg_match('/\GLIMIT\b/i', $sql, $matches, 0, $i) === 1
-            ) {
-                $found = true;
-                break;
+            } elseif ($depth === 0 && isset($m[3]) && $m[3][1] !== -1) {
+                $lastOrderByPos = (int)$m[3][1];
+            } elseif ($depth === 0 && isset($m[4]) && $m[4][1] !== -1) {
+                $hasLimit = true;
             }
         }
 
-        if (count(self::$limitCache) >= 256) {
-            array_shift(self::$limitCache);
-        }
-        self::$limitCache[$sql] = $found;
-
-        return $found;
+        return ["orderByPos" => $lastOrderByPos, "hasLimit" => $hasLimit];
     }
 
     private function containsPlaceholderOrLimitOutsideLiterals(string $sqlFragment): bool
