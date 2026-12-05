@@ -3,6 +3,5 @@
 /.phpunit.cache/
 /.phpstan.cache/
 /.idea/
-/.vscode/
 *.sqlite
 .env
